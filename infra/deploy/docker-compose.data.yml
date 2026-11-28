@@ -1,0 +1,65 @@
+x-postgres: &postgres
+  image: postgres:15
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 5s
+    timeout: 3s
+    retries: 15
+
+services:
+  postgres-academic:
+    <<: *postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Informe a senha do banco academico}
+      POSTGRES_DB: ${POSTGRES_DB:-distrischool_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  postgres-auth:
+    <<: *postgres
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: ${AUTH_POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${AUTH_POSTGRES_PASSWORD:?Informe a senha do banco auth}
+      POSTGRES_DB: ${AUTH_POSTGRES_DB:-auth_db}
+    volumes:
+      - auth_data:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    restart: unless-stopped
+    hostname: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15692:15692"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-distrischool}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Informe a senha do RabbitMQ}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - ./rabbitmq-enabled-plugins:/etc/rabbitmq/enabled_plugins:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    restart: unless-stopped
+    pid: host
+    ports:
+      - "9100:9100"
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro,rslave
+
+volumes:
+  postgres_data:
+  auth_data:
+  rabbitmq_data:

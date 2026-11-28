@@ -1,0 +1,73 @@
+x-academic-service: &academic-service
+  pull_policy: always
+  restart: unless-stopped
+  environment: &academic-environment
+    JAVA_TOOL_OPTIONS: "-Xms128m -Xmx256m"
+    JWT_SECRET: ${JWT_SECRET:?Informe o segredo JWT}
+    NOTIFICATION_LOOKUP_KEY: ${NOTIFICATION_LOOKUP_KEY:?Informe a chave interna de notificacoes}
+    RABBITMQ_HOST: ${RABBITMQ_HOST:?Informe o host privado do RabbitMQ}
+    RABBITMQ_USER: ${RABBITMQ_USER:-distrischool}
+    RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Informe a senha do RabbitMQ}
+    DB_HOST: ${DB_HOST:?Informe o host privado do banco academico}
+    DB_PORT: ${DB_PORT:-5432}
+    POSTGRES_USER: ${POSTGRES_USER:-admin}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Informe a senha do banco academico}
+    POSTGRES_DB: ${POSTGRES_DB:-distrischool_db}
+    AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:?Informe a URL privada do auth-service}
+    TURMA_SERVICE_URL: http://turma-service:8084
+
+services:
+  aluno-service:
+    <<: *academic-service
+    image: ghcr.io/${GITHUB_OWNER}/distrischool-aluno-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8082:8082"
+    environment:
+      <<: *academic-environment
+      SERVER_PORT: 8082
+
+  professor-service:
+    <<: *academic-service
+    image: ghcr.io/${GITHUB_OWNER}/distrischool-professor-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8083:8083"
+    environment:
+      <<: *academic-environment
+      SERVER_PORT: 8083
+
+  turma-service:
+    <<: *academic-service
+    image: ghcr.io/${GITHUB_OWNER}/distrischool-turma-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *academic-environment
+      SERVER_PORT: 8084
+
+  attendance-service:
+    <<: *academic-service
+    image: ghcr.io/${GITHUB_OWNER}/distrischool-attendance-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8085:8085"
+    environment:
+      <<: *academic-environment
+      SERVER_PORT: 8085
+
+  nota-service:
+    <<: *academic-service
+    image: ghcr.io/${GITHUB_OWNER}/distrischool-nota-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8086:8086"
+    environment:
+      <<: *academic-environment
+      SERVER_PORT: 8086
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    restart: unless-stopped
+    pid: host
+    ports:
+      - "9100:9100"
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro,rslave

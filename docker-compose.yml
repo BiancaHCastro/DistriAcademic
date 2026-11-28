@@ -51,6 +51,7 @@ services:
 
   # Microsserviço de Login / Autenticação
   auth-service:
+    image: ghcr.io/${GITHUB_OWNER:-local}/distrischool-auth-service:${IMAGE_TAG:-local}
     build: ./backend/auth-service
     container_name: distrischool-auth-service
     ports:
@@ -78,6 +79,7 @@ services:
 
   # Microsserviço de Gestão de Alunos
   aluno-service:
+    image: ghcr.io/${GITHUB_OWNER:-local}/distrischool-aluno-service:${IMAGE_TAG:-local}
     build: ./backend/aluno-service
     container_name: distrischool-aluno-service
     ports:
@@ -103,6 +105,7 @@ services:
 
   # Microsserviço de Gestão de Professores
   professor-service:
+    image: ghcr.io/${GITHUB_OWNER:-local}/distrischool-professor-service:${IMAGE_TAG:-local}
     build: ./backend/professor-service
     container_name: distrischool-professor-service
     ports:
@@ -128,6 +131,7 @@ services:
 
   # Microsserviço de Registro de Presenças (Attendance Service)
   attendance-service:
+    image: ghcr.io/${GITHUB_OWNER:-local}/distrischool-attendance-service:${IMAGE_TAG:-local}
     build: ./backend/attendance-service
     container_name: distrischool-attendance-service
     ports:
@@ -153,6 +157,7 @@ services:
 
   # Microsserviço de Gestão de Turmas e Horários
   turma-service:
+    image: ghcr.io/${GITHUB_OWNER:-local}/distrischool-turma-service:${IMAGE_TAG:-local}
     build: ./backend/turma-service
     container_name: distrischool-turma-service
     ports:
@@ -178,6 +183,7 @@ services:
 
   # Microsserviço de Gestão de Notas (Nota Service)
   nota-service:
+    image: ghcr.io/${GITHUB_OWNER:-local}/distrischool-nota-service:${IMAGE_TAG:-local}
     build: ./backend/nota-service
     container_name: distrischool-nota-service
     ports:
@@ -203,6 +209,7 @@ services:
 
   # Microsserviço API Gateway
   api-gateway:
+    image: ghcr.io/${GITHUB_OWNER:-local}/distrischool-api-gateway:${IMAGE_TAG:-local}
     build: ./backend/api-gateway
     container_name: distrischool-api-gateway
     ports:
@@ -210,6 +217,7 @@ services:
     environment:
       SERVER_PORT: 8080
       JWT_SECRET: ${JWT_SECRET:-distrischool-development-secret-change-before-production-2026}
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173}
     depends_on:
       - auth-service
       - aluno-service
@@ -217,6 +225,16 @@ services:
       - attendance-service
       - turma-service
       - nota-service
+    networks:
+      - distrischool-net
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    command: ["--path.rootfs=/host"]
+    ports:
+      - "${NODE_EXPORTER_BIND_ADDRESS:-127.0.0.1}:9100:9100"
+    volumes:
+      - /:/host:ro
     networks:
       - distrischool-net
 

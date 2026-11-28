@@ -1,0 +1,64 @@
+# Copie para prometheus.yml e substitua os placeholders pelos IPs privados das EC2s.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: spring-boot
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["__EC2_GATEWAY_PRIVATE_IP__:8080"]
+        labels:
+          service: api-gateway
+          ec2: gateway
+      - targets: ["__EC2_AUTH_PRIVATE_IP__:8081"]
+        labels:
+          service: auth-service
+          ec2: auth
+      - targets: ["__EC2_ACADEMIC_PRIVATE_IP__:8082"]
+        labels:
+          service: aluno-service
+          ec2: academic
+      - targets: ["__EC2_ACADEMIC_PRIVATE_IP__:8083"]
+        labels:
+          service: professor-service
+          ec2: academic
+      - targets: ["__EC2_ACADEMIC_PRIVATE_IP__:8084"]
+        labels:
+          service: turma-service
+          ec2: academic
+      - targets: ["__EC2_ACADEMIC_PRIVATE_IP__:8085"]
+        labels:
+          service: attendance-service
+          ec2: academic
+      - targets: ["__EC2_ACADEMIC_PRIVATE_IP__:8086"]
+        labels:
+          service: nota-service
+          ec2: academic
+
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["__EC2_DATA_PRIVATE_IP__:15692"]
+        labels:
+          ec2: data
+
+  - job_name: node-exporter
+    static_configs:
+      - targets: ["__EC2_GATEWAY_PRIVATE_IP__:9100"]
+        labels:
+          ec2: gateway
+      - targets: ["__EC2_AUTH_PRIVATE_IP__:9100"]
+        labels:
+          ec2: auth
+      - targets: ["__EC2_ACADEMIC_PRIVATE_IP__:9100"]
+        labels:
+          ec2: academic
+      - targets: ["__EC2_DATA_PRIVATE_IP__:9100"]
+        labels:
+          ec2: data
+      - targets: ["__EC2_DEV_PRIVATE_IP__:9100"]
+        labels:
+          ec2: dev
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]

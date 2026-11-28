@@ -1,4 +1,5 @@
-export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
+const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
+export const API_BASE = apiUrl.endsWith('/api') ? apiUrl : `${apiUrl}/api`;
 export const SESSION_KEY = 'distrischool.session';
 export class HttpError extends Error { constructor(status,message){super(message);this.status=status;} }
 export async function apiFetch(url,options={}) {

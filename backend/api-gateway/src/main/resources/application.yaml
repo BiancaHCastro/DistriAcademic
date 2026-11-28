@@ -5,3 +5,21 @@ spring:
     name: api-gateway
   profiles:
     include: resilience
+
+app:
+  services:
+    auth: ${AUTH_SERVICE_URL:http://auth-service:8081}
+    aluno: ${ALUNO_SERVICE_URL:http://aluno-service:8082}
+    professor: ${PROFESSOR_SERVICE_URL:http://professor-service:8083}
+    turma: ${TURMA_SERVICE_URL:http://turma-service:8085}
+    attendance: ${ATTENDANCE_SERVICE_URL:http://attendance-service:8084}
+    nota: ${NOTA_SERVICE_URL:http://nota-service:8086}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,circuitbreakers,circuitbreakerevents
+  endpoint:
+    circuitbreakers:
+      access: read-only
