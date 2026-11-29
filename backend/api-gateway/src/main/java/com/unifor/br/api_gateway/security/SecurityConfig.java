@@ -42,10 +42,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(c -> c.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                 .requestMatchers("/api/users", "/api/users/**").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/info",
-                    "/actuator/metrics", "/actuator/metrics/*", "/actuator/prometheus",
-                    "/actuator/circuitbreakers", "/actuator/circuitbreakerevents",
-                    "/actuator/circuitbreakerevents/**").permitAll()
+                .requestMatchers("/actuator/**").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(c -> c.jwt(j -> j.jwtAuthenticationConverter(converter))).build();
     }

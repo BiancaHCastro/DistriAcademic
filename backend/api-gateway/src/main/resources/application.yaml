@@ -20,6 +20,5 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus,circuitbreakers,circuitbreakerevents
-  endpoint:
-    circuitbreakers:
-      access: read-only
+    access:
+      max-permitted: read-only

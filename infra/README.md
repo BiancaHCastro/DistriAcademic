@@ -1,78 +1,70 @@
-# Implantação distribuída do DistriSchool
+# DistriSchool em duas EC2s
 
-A topologia usa quatro EC2s Linux na mesma VPC e um projeto Vite na Vercel. Use IPs privados estáveis ou DNS privado para substituir os exemplos `ec2-*.internal` em `infra/deploy/.env`.
+Aplique os composes em duas instâncias Linux na mesma VPC e publique o frontend na Vercel.
 
-| Host | Componentes e portas |
-| --- | --- |
-| EC2 #1 Gateway | Caddy `80/443`, API Gateway `8080`, Node Exporter `9100` |
-| EC2 #2 Auth | Auth `8081`, Node Exporter `9100` |
-| EC2 #3 Acadêmicos | Aluno `8082`, Professor `8083`, Turma `8084`, Frequência `8085`, Nota `8086`, Node Exporter `9100` |
-| EC2 #4 Dados | PostgreSQL acadêmico `5432`, PostgreSQL auth `5433`, RabbitMQ `5672`, métricas RabbitMQ `15692`, Node Exporter `9100` |
-| EC2 dev | Pilha local do Compose da raiz. Node Exporter `9100` no IP privado quando monitorada |
+| Host | Componentes | Portas no host |
+| --- | --- | --- |
+| EC2 #1 Aplicação | Sete serviços Java, Caddy e Node Exporter | `80/443`, `8080–8086`, `9100` |
+| EC2 #2 Dados | PostgreSQL 15, RabbitMQ, Prometheus, Grafana e Node Exporter | `5432`, `5672`, `15692`, `9100`, `9090` e `3001` |
 
-## Imagens
+## Capacidade e custo
 
-Em uma máquina de build com Docker, configure `GITHUB_OWNER` em minúsculas e `IMAGE_TAG` em `infra/deploy/.env`. Use a mesma arquitetura das EC2s. Autentique essa máquina no GHCR com acesso de escrita, então execute na raiz do repositório.
+Use `t3.micro` ou `t2.micro` conforme elegibilidade da conta e da região. Confira os créditos, os volumes EBS e o IPv4 público no Billing. O plano gratuito atual da AWS termina após seis meses ou quando os créditos acabam. Nas instâncias T3, use o modo **Standard** para evitar cobranças por créditos de CPU excedentes. [Free Tier do EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) · [Modos de créditos de CPU](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances.html)
+
+Dimensione estas instâncias de 1 GiB para demonstrações e tráfego leve. Cada JVM tem até 128 MiB de heap e usa memória adicional para metaspace e threads. Antes de subir os sete serviços, prepare 2 GiB de swap no volume da EC2 de Aplicação e confirme com `swapon --show`. Exemplo para uma máquina sem `/swapfile`:
 
 ```bash
-services=(api-gateway auth-service aluno-service professor-service turma-service attendance-service nota-service)
-docker compose --env-file infra/deploy/.env -f docker-compose.yml build "${services[@]}"
-docker compose --env-file infra/deploy/.env -f docker-compose.yml push "${services[@]}"
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+printf '/swapfile none swap sw 0 0\n' | sudo tee -a /etc/fstab
 ```
 
-Nas EC2s de aplicação, autentique o Docker no GHCR com acesso de leitura se as imagens forem privadas. Mantenha a mesma tag nas três EC2s de aplicação. [Autenticação e envio de imagens ao GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+Acompanhe memória e swap no Grafana. O Compose limita cada pool JDBC a quatro conexões e o Prometheus retém até 24 horas de métricas, com limite de 256 MB para os blocos.
 
 ## Rede
 
-Aponte o DNS de `PUBLIC_DOMAIN` para o endereço público da EC2 #1. No Security Group, permita `80/443` públicos nessa EC2. Para o tráfego privado, permita as portas abaixo a partir dos Security Groups dos hosts indicados.
+Aponte `PUBLIC_DOMAIN` para a EC2 de Aplicação. No Security Group da Aplicação, permita `80/443` públicos e `8080–8086` e `9100` somente a partir do Security Group de Dados. No de Dados, permita `5432` e `5672` somente a partir do Security Group de Aplicação. O Prometheus coleta `15692` e `9100` na própria rede Docker da EC2 de Dados. Grafana e Prometheus escutam em loopback no host de Dados.
 
-| Destino | Portas | Origem |
-| --- | --- | --- |
-| Gateway | `8080` | Prometheus na EC2 #1 |
-| Auth | `8081` | Gateway, serviços acadêmicos e Prometheus |
-| Acadêmicos | `8082–8086` | Gateway e Prometheus |
-| Dados | `5432` | Serviços acadêmicos |
-| Dados | `5433` | Auth |
-| Dados | `5672` | Auth e serviços acadêmicos |
-| Dados | `15692` | Prometheus |
-| Todas as EC2s | `9100` | Prometheus |
+Caddy termina HTTPS, encaminha `/api/*` ao Gateway e responde `403` para `/actuator` e seus subcaminhos. Os serviços se chamam por nome na rede Docker. Para administração por SSH, use uma origem autorizada no Security Group.
 
-Caddy ativa HTTPS para `PUBLIC_DOMAIN`, encaminha `/api/*` ao Gateway e responde com HTTP 403 a `/actuator` e seus subcaminhos. O Prometheus coleta Actuator pelas portas privadas dos serviços.
+## Dados
 
-## Inicialização
-
-Na raiz do repositório de cada EC2, copie `infra/deploy/.env.example` para `infra/deploy/.env` e preencha as variáveis usadas pelo Compose daquele host. Proteja o arquivo com `chmod 600 infra/deploy/.env`. Reaproveite os nomes das variáveis da instalação existente. Nos dois bancos, preencha o usuário, o nome e a senha correspondentes aos dados que serão restaurados. Use o mesmo `JWT_SECRET` nas aplicações e a mesma `NOTIFICATION_LOOKUP_KEY` no Auth e nos serviços acadêmicos.
-
-Suba as pilhas na ordem Dados, Auth, Acadêmicos e Gateway. Na primeira linha, escolha o sufixo do Compose para o host atual.
+Na raiz do repositório da EC2 de Dados, copie `infra/deploy/.env.data.example` para `infra/deploy/.env.data` e preencha as senhas. Mantenha `POSTGRES_USER` e `AUTH_POSTGRES_USER` distintos. A topologia consolidada usa `admin` para os bancos acadêmicos e `auth_user` para os bancos de autenticação. Copie o template do Prometheus e substitua o placeholder pelo IP privado real da EC2 de Aplicação.
 
 ```bash
-stack=data  # data, auth, academic ou gateway
-docker compose --env-file infra/deploy/.env -f "infra/deploy/docker-compose.$stack.yml" config --quiet
-docker compose --env-file infra/deploy/.env -f "infra/deploy/docker-compose.$stack.yml" up -d --wait
+cp infra/monitoring/prometheus.yml.template infra/monitoring/prometheus.yml
+chmod 600 infra/deploy/.env.data
+docker compose --env-file infra/deploy/.env.data -f infra/deploy/docker-compose.data.yml config --quiet
+docker compose --env-file infra/deploy/.env.data -f infra/deploy/docker-compose.data.yml up -d --wait
 ```
 
-Se estiver migrando da EC2 única, restaure os backups dos dois bancos nos respectivos contêineres da EC2 #4 antes de subir Auth e Acadêmicos. Os volumes do Compose anterior ficam no host antigo. Confira também se há mensagens pendentes no RabbitMQ antes da troca.
+O PostgreSQL inicializa `distrischool_db`, `distrischool_dev`, `auth_db` e `auth_dev` no primeiro uso do volume. Para migração, faça backups lógicos dos bancos anteriores e restaure cada um no banco correspondente antes de iniciar a Aplicação. Restaure os dados do Auth como o novo papel de autenticação, usando `pg_restore --no-owner --no-acl` para um backup em formato customizado. Preserve os volumes antigos até verificar a restauração. Se reutilizar o host anterior, libere as portas ocupadas pelas pilhas antigas após o backup. A imagem executa o script de inicialização automaticamente com o diretório de dados vazio. [Inicialização da imagem oficial do PostgreSQL](https://github.com/docker-library/docs/blob/master/postgres/README.md#initialization-scripts)
 
-Em execução direta na máquina de desenvolvimento, aponte `DB_HOST`, `AUTH_DB_HOST` e `RABBITMQ_HOST` para `localhost` quando as dependências estiverem acessíveis localmente. Ajuste as portas publicadas e as URLs dos serviços conforme o ambiente. Os padrões de DNS das aplicações continuam sendo os nomes do Compose local.
+## Aplicação
 
-## Vercel
-
-No projeto da Vercel, selecione `frontend` como **Root Directory** e Vite como framework. Configure `VITE_API_URL=https://<PUBLIC_DOMAIN>` no ambiente correspondente e execute o build. O cliente também aceita o formato anterior com `/api`. O `frontend/vercel.json` direciona as rotas da SPA para `/index.html` ao abrir ou recarregar um link direto. No Gateway, configure a variável obrigatória `APP_ALLOWED_ORIGINS` com a origem HTTPS exata da Vercel, sem barra final. Separe origens adicionais por vírgulas. [Configuração do Vite na Vercel](https://vercel.com/docs/frameworks/frontend/vite)
-
-## Monitoramento
-
-Na EC2 #1, copie `infra/monitoring/prometheus.yml.template` para `infra/monitoring/prometheus.yml` e substitua os cinco placeholders pelos IPs privados. Na EC2 dev, defina `NODE_EXPORTER_BIND_ADDRESS` com seu IP privado no `.env` da raiz e permita a porta `9100` a partir do Security Group do Prometheus. Se não houver EC2 dev, remova o bloco com `__EC2_DEV_PRIVATE_IP__` da cópia local.
-
-Copie `infra/monitoring/.env.example` para `infra/monitoring/.env` e configure `GF_SECURITY_ADMIN_USER` e `GF_SECURITY_ADMIN_PASSWORD`. O cAdvisor coleta os contêineres da EC2 #1. Para Docker Engine 29 ou armazenamento de imagens via containerd, selecione uma versão compatível da imagem oficial em `CADVISOR_IMAGE`. [Imagens oficiais do cAdvisor](https://github.com/google/cadvisor/pkgs/container/cadvisor)
+Na EC2 de Aplicação, copie `infra/deploy/.env.app.example` para `infra/deploy/.env.app`, informe os IPs privados, o namespace em minúsculas do GHCR e as credenciais correspondentes à EC2 de Dados. Use o mesmo usuário e vhost do RabbitMQ. Caso reaproveite o volume do RabbitMQ e troque o vhost, crie-o e conceda permissão ao usuário do broker antes de subir a Aplicação.
 
 ```bash
-docker compose --env-file infra/monitoring/.env -f infra/monitoring/docker-compose.monitoring.yml up -d --wait
+chmod 600 infra/deploy/.env.app
+docker compose --env-file infra/deploy/.env.app -f infra/deploy/docker-compose.app.yml config --quiet
+docker compose --env-file infra/deploy/.env.app -f infra/deploy/docker-compose.app.yml pull
+docker compose --env-file infra/deploy/.env.app -f infra/deploy/docker-compose.app.yml up -d
 ```
 
-O Prometheus (`9090`), o Grafana (`3001`) e o cAdvisor (`8089`) escutam em loopback. Use um túnel SSH para acessar o Prometheus e o Grafana.
+Para usar as imagens privadas, autentique o Docker da Aplicação no GHCR com acesso de leitura. O workflow publica `dev` e `homolog`. Em `main`, o deploy atualiza Dados primeiro e depois Aplicação por `EC2_DATA_HOST` e `EC2_APP_HOST`. Na topologia de duas EC2s, mantenha `EC2_DEV_HOST` vazio. Para testar `dev` nas mesmas máquinas, use um único conjunto de serviços por vez e configure `IMAGE_TAG=dev`, `DB_NAME=distrischool_dev` e `AUTH_DB_NAME=auth_dev` na Aplicação.
+
+Os fallbacks de host nos arquivos Spring usam os nomes DNS do Compose. Para rodar o Java diretamente fora do Docker com as dependências locais, informe `DB_HOST=localhost`, `AUTH_DB_HOST=localhost` e `RABBITMQ_HOST=localhost` e ajuste as portas publicadas. Os nomes legados `POSTGRES_DB` e `AUTH_POSTGRES_DB` continuam aceitos como fallback.
+
+## Vercel e monitoramento
+
+Configure `frontend` como **Root Directory** na Vercel e `VITE_API_URL=https://<PUBLIC_DOMAIN>`. Preencha `APP_ALLOWED_ORIGINS` com as origens HTTPS exatas da Vercel, separadas por vírgula. O rewrite da SPA fica em `frontend/vercel.json`. [Vite na Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+
+Use um túnel SSH para a EC2 de Dados para acessar o Grafana e o Prometheus.
 
 ```bash
-ssh -L 3001:127.0.0.1:3001 -L 9090:127.0.0.1:9090 usuario@host-gateway
+ssh -L 3001:127.0.0.1:3001 -L 9090:127.0.0.1:9090 ubuntu@host-dados
 ```
 
-Em `http://localhost:9090/targets`, verifique o scrape dos sete backends, dos Node Exporters das EC2s, do RabbitMQ e do cAdvisor. Em `http://localhost:3001`, abra a pasta **DistriSchool** para consultar **Infraestrutura & Containers** e **Spring Boot & Circuit Breakers**.
+Verifique os alvos em `http://localhost:9090/targets`. Em `http://localhost:3001`, abra a pasta **DistriSchool** para consultar os dashboards de infraestrutura e de Spring Boot e circuit breakers.

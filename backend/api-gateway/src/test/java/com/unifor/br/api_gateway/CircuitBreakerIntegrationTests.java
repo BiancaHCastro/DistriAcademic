@@ -41,7 +41,8 @@ class CircuitBreakerIntegrationTests {
       .andExpect(content().string(containsString("resilience4j_circuitbreaker_state")))
       .andExpect(content().string(containsString("name=\"actuator-test\",state=\"open\"} 1.0")));
   mvc.perform(post("/actuator/circuitbreakers/actuator-test"))
-      .andExpect(status().isUnauthorized());
+      .andExpect(status().is4xxClientError());
+  assertEquals(CircuitBreaker.State.OPEN, breaker.getState());
  }
  @Test void opensAfterFiveFailuresAndReturnsControlled503()throws Exception{
   var count=new AtomicInteger();var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);server.createContext("/",exchange->{count.incrementAndGet();exchange.sendResponseHeaders(500,-1);exchange.close();});server.start();

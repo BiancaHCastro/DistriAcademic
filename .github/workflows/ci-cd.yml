@@ -153,23 +153,19 @@ jobs:
     runs-on: ubuntu-latest
     environment: homolog
     steps:
-      - name: Implantar nas quatro EC2s
+      - name: Implantar em Dados e Aplicação
         shell: bash
         env:
-          EC2_GATEWAY_HOST: ${{ secrets.EC2_GATEWAY_HOST }}
+          EC2_APP_HOST: ${{ secrets.EC2_APP_HOST || secrets.EC2_GATEWAY_HOST }}
           EC2_DATA_HOST: ${{ secrets.EC2_DATA_HOST }}
-          EC2_AUTH_HOST: ${{ secrets.EC2_AUTH_HOST }}
-          EC2_ACADEMIC_HOST: ${{ secrets.EC2_ACADEMIC_HOST }}
           EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
         run: |
-          if [[ -z "$EC2_GATEWAY_HOST" ]]; then
-            echo "EC2_GATEWAY_HOST nao configurado; pulando deploy"
+          if [[ -z "$EC2_APP_HOST" ]]; then
+            echo "EC2_APP_HOST nao configurado; pulando deploy"
             exit 0
           fi
           : "${EC2_DATA_HOST:?EC2_DATA_HOST nao configurado}" \
-            "${EC2_AUTH_HOST:?EC2_AUTH_HOST nao configurado}" \
-            "${EC2_ACADEMIC_HOST:?EC2_ACADEMIC_HOST nao configurado}" \
             "${EC2_SSH_KEY:?EC2_SSH_KEY nao configurada}"
 
           umask 077
@@ -190,15 +186,14 @@ jobs:
               -i "$ssh_dir/key" "ubuntu@$host" bash -se -- "${REPOSITORY_OWNER,,}" "$role" <<'REMOTE'
           export GITHUB_OWNER="$1" IMAGE_TAG=homolog
           compose_file="infra/deploy/docker-compose.$2.yml"
+          env_file="infra/deploy/.env.$2"
           cd "$HOME/distrischool"
           git switch main
           git pull --ff-only origin main
-          docker compose -f "$compose_file" --env-file infra/deploy/.env pull &&
-            docker compose -f "$compose_file" --env-file infra/deploy/.env up -d
+          docker compose -f "$compose_file" --env-file "$env_file" pull &&
+            docker compose -f "$compose_file" --env-file "$env_file" up -d --wait --wait-timeout 240
           REMOTE
           }
 
           deploy "$EC2_DATA_HOST" data
-          deploy "$EC2_AUTH_HOST" auth
-          deploy "$EC2_ACADEMIC_HOST" academic
-          deploy "$EC2_GATEWAY_HOST" gateway
+          deploy "$EC2_APP_HOST" app
