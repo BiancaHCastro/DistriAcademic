@@ -42,7 +42,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(c -> c.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                 .requestMatchers("/api/users", "/api/users/**").hasRole("ADMIN")
-                .requestMatchers( "/actuator/health").permitAll().anyRequest().authenticated())
+                .requestMatchers("/actuator/**").permitAll()
+                .anyRequest().authenticated())
             .oauth2ResourceServer(c -> c.jwt(j -> j.jwtAuthenticationConverter(converter))).build();
     }
     @Bean

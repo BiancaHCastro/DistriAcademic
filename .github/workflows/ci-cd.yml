@@ -1,0 +1,204 @@
+name: CI/CD DistriSchool
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distrischool-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REPOSITORY_OWNER: ${{ github.repository_owner }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - auth-service
+          - aluno-service
+          - professor-service
+          - turma-service
+          - attendance-service
+          - nota-service
+    defaults:
+      run:
+        working-directory: backend/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            backend/${{ matrix.service }}/build.gradle
+            backend/${{ matrix.service }}/settings.gradle
+            backend/${{ matrix.service }}/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Executar testes
+        run: |
+          chmod +x gradlew
+          ./gradlew test
+
+  build-images:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - auth-service
+          - aluno-service
+          - professor-service
+          - turma-service
+          - attendance-service
+          - nota-service
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Definir nome e tag da imagem
+        id: image
+        shell: bash
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          OWNER_LC="${REPOSITORY_OWNER,,}"
+          tag=homolog
+          if [[ "$GITHUB_REF_NAME" == dev ]]; then
+            tag=dev
+          fi
+          printf 'ref=ghcr.io/%s/distrischool-%s:%s\n' "$OWNER_LC" "$SERVICE" "$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Entrar no GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir e publicar imagem
+        uses: docker/build-push-action@v7
+        with:
+          context: backend/${{ matrix.service }}
+          push: true
+          tags: ${{ steps.image.outputs.ref }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+  deploy-dev:
+    needs: build-images
+    if: github.ref == 'refs/heads/dev' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: dev
+    concurrency:
+      group: distrischool-deploy-app
+      cancel-in-progress: false
+    steps:
+      - name: Implantar dev na EC2 de Aplicação
+        shell: bash
+        env:
+          EC2_APP_HOST: ${{ secrets.EC2_APP_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          if [[ -z "$EC2_APP_HOST" ]]; then
+            echo "EC2_APP_HOST nao configurado; pulando deploy"
+            exit 0
+          fi
+          : "${EC2_SSH_KEY:?EC2_SSH_KEY nao configurada}"
+
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f -- "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir -- "$ssh_dir"' EXIT
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > "$ssh_dir/key"
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          host_check=accept-new
+          if [[ -n "$EC2_KNOWN_HOSTS" ]]; then
+            host_check=yes
+          fi
+
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o "StrictHostKeyChecking=$host_check" -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -i "$ssh_dir/key" "ubuntu@$EC2_APP_HOST" bash -se -- "${REPOSITORY_OWNER,,}" <<'REMOTE'
+          export GITHUB_OWNER="$1" IMAGE_TAG=dev
+          cd "$HOME/distrischool"
+          git fetch && git checkout dev && git pull origin dev &&
+            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.dev pull &&
+            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.dev up -d --remove-orphans
+          REMOTE
+
+  deploy-homolog:
+    needs: build-images
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: homolog
+    concurrency:
+      group: distrischool-deploy-app
+      cancel-in-progress: false
+    steps:
+      - name: Implantar em Dados e Aplicação
+        shell: bash
+        env:
+          EC2_APP_HOST: ${{ secrets.EC2_APP_HOST }}
+          EC2_DATA_HOST: ${{ secrets.EC2_DATA_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          if [[ -z "$EC2_APP_HOST" ]]; then
+            echo "EC2_APP_HOST nao configurado; pulando deploy"
+            exit 0
+          fi
+          : "${EC2_DATA_HOST:?EC2_DATA_HOST nao configurado}" \
+            "${EC2_SSH_KEY:?EC2_SSH_KEY nao configurada}"
+
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f -- "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir -- "$ssh_dir"' EXIT
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > "$ssh_dir/key"
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          host_check=accept-new
+          if [[ -n "$EC2_KNOWN_HOSTS" ]]; then
+            host_check=yes
+          fi
+
+          ssh_options=(-o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
+            -o "StrictHostKeyChecking=$host_check" -o "UserKnownHostsFile=$ssh_dir/known_hosts"
+            -i "$ssh_dir/key")
+
+          ssh "${ssh_options[@]}" "ubuntu@$EC2_DATA_HOST" bash -se <<'DATA'
+          cd "$HOME/distrischool"
+          git fetch && git checkout main && git pull origin main &&
+            docker compose -f infra/deploy/docker-compose.data.yml --env-file infra/deploy/.env.data pull &&
+            docker compose -f infra/deploy/docker-compose.data.yml --env-file infra/deploy/.env.data up -d --wait --wait-timeout 240
+          DATA
+
+          ssh "${ssh_options[@]}" "ubuntu@$EC2_APP_HOST" bash -se -- "${REPOSITORY_OWNER,,}" <<'APP'
+          export GITHUB_OWNER="$1" IMAGE_TAG=homolog
+          cd "$HOME/distrischool"
+          git fetch && git checkout main && git pull origin main &&
+            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.homolog pull &&
+            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.homolog up -d --remove-orphans
+          APP

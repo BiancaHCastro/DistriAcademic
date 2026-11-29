@@ -45,7 +45,9 @@ target/
 
 # Local secrets and Gradle output
 .env
-.env.production
+**/.env*
+!**/*.example
+infra/monitoring/prometheus.yml
 **/.gradle/
 **/build/
 **/bin/

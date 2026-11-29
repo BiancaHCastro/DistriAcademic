@@ -39,7 +39,9 @@ public class SecurityConfig {
         return http.csrf(c -> c.disable()).cors(c -> {})
             .sessionManagement(c -> c.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(c -> c.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers("/api/auth/login", "/actuator/health").permitAll().anyRequest().authenticated())
+                .requestMatchers("/api/auth/login").permitAll()
+                .requestMatchers("/actuator/**").permitAll()
+                .anyRequest().authenticated())
             .oauth2ResourceServer(c -> c.jwt(j -> j.jwtAuthenticationConverter(converter))).build();
     }
     @Bean

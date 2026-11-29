@@ -1,0 +1,51 @@
+# Copie para prometheus.yml e substitua __EC2_APP_PRIVATE_IP__ pelo IP privado da aplicação.
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  - job_name: spring-boot
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["__EC2_APP_PRIVATE_IP__:8080"]
+        labels:
+          service: api-gateway
+          ec2: app
+      - targets: ["__EC2_APP_PRIVATE_IP__:8081"]
+        labels:
+          service: auth-service
+          ec2: app
+      - targets: ["__EC2_APP_PRIVATE_IP__:8082"]
+        labels:
+          service: aluno-service
+          ec2: app
+      - targets: ["__EC2_APP_PRIVATE_IP__:8083"]
+        labels:
+          service: professor-service
+          ec2: app
+      - targets: ["__EC2_APP_PRIVATE_IP__:8084"]
+        labels:
+          service: turma-service
+          ec2: app
+      - targets: ["__EC2_APP_PRIVATE_IP__:8085"]
+        labels:
+          service: attendance-service
+          ec2: app
+      - targets: ["__EC2_APP_PRIVATE_IP__:8086"]
+        labels:
+          service: nota-service
+          ec2: app
+
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+        labels:
+          ec2: data
+
+  - job_name: node-exporter
+    static_configs:
+      - targets: ["__EC2_APP_PRIVATE_IP__:9100"]
+        labels:
+          ec2: app
+      - targets: ["node-exporter:9100"]
+        labels:
+          ec2: data

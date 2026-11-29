@@ -1,0 +1,137 @@
+x-java: &java
+  pull_policy: always
+  restart: unless-stopped
+
+x-java-env: &java-env
+  JAVA_TOOL_OPTIONS: "-Xms48m -Xmx128m -XX:+UseSerialGC -XX:MaxMetaspaceSize=96m"
+  JWT_SECRET: ${JWT_SECRET:?Informe o segredo JWT}
+  SERVER_TOMCAT_THREADS_MAX: 12
+  SERVER_TOMCAT_THREADS_MINSPARE: 2
+
+x-data-env: &data-env
+  <<: *java-env
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: 4
+  SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: 1
+  SPRING_JPA_SHOWSQL: "false"
+  NOTIFICATION_LOOKUP_KEY: ${NOTIFICATION_LOOKUP_KEY:?Informe a chave interna de notificacoes}
+  RABBITMQ_HOST: ${RABBITMQ_HOST:?Informe o IP privado de Dados}
+  RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
+  RABBITMQ_USER: ${RABBITMQ_USER:-distrischool}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Informe a senha do RabbitMQ}
+
+x-academic-env: &academic-env
+  <<: *data-env
+  DB_HOST: ${DB_HOST:?Informe o IP privado de Dados}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_NAME: ${DB_NAME:-${POSTGRES_DB:-distrischool_db}}
+  POSTGRES_USER: ${POSTGRES_USER:-admin}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Informe a senha do banco academico}
+  AUTH_SERVICE_URL: http://auth-service:8081
+  TURMA_SERVICE_URL: http://turma-service:8084
+
+services:
+  api-gateway:
+    <<: *java
+    image: ghcr.io/${GITHUB_OWNER:?Informe o namespace do GHCR}/distrischool-api-gateway:${IMAGE_TAG:-homolog}
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *java-env
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:?Informe as origens permitidas}
+      SERVER_FORWARDHEADERSSTRATEGY: framework
+      AUTH_SERVICE_URL: http://auth-service:8081
+      ALUNO_SERVICE_URL: http://aluno-service:8082
+      PROFESSOR_SERVICE_URL: http://professor-service:8083
+      TURMA_SERVICE_URL: http://turma-service:8084
+      ATTENDANCE_SERVICE_URL: http://attendance-service:8085
+      NOTA_SERVICE_URL: http://nota-service:8086
+
+  auth-service:
+    <<: *java
+    image: ghcr.io/${GITHUB_OWNER:?Informe o namespace do GHCR}/distrischool-auth-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8081:8081"
+    environment:
+      <<: *data-env
+      AUTH_DB_HOST: ${AUTH_DB_HOST:-${DB_HOST:?Informe o IP privado de Dados}}
+      AUTH_DB_PORT: ${AUTH_DB_PORT:-5432}
+      AUTH_DB_NAME: ${AUTH_DB_NAME:-${AUTH_POSTGRES_DB:-auth_db}}
+      AUTH_POSTGRES_USER: ${AUTH_POSTGRES_USER:-auth_user}
+      AUTH_POSTGRES_PASSWORD: ${AUTH_POSTGRES_PASSWORD:?Informe a senha do banco auth}
+      SPRING_PROFILES_ACTIVE: ${DEPLOY_AUTH_PROFILES:-production}
+      APP_SEED_DEMO_USERS: "false"
+      SEED_PASSWORD: ${SEED_PASSWORD:?Informe a senha inicial do administrador}
+
+  aluno-service:
+    <<: *java
+    image: ghcr.io/${GITHUB_OWNER:?Informe o namespace do GHCR}/distrischool-aluno-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8082:8082"
+    environment:
+      <<: *academic-env
+      SERVER_PORT: 8082
+
+  professor-service:
+    <<: *java
+    image: ghcr.io/${GITHUB_OWNER:?Informe o namespace do GHCR}/distrischool-professor-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8083:8083"
+    environment:
+      <<: *academic-env
+      SERVER_PORT: 8083
+
+  turma-service:
+    <<: *java
+    image: ghcr.io/${GITHUB_OWNER:?Informe o namespace do GHCR}/distrischool-turma-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *academic-env
+      SERVER_PORT: 8084
+
+  attendance-service:
+    <<: *java
+    image: ghcr.io/${GITHUB_OWNER:?Informe o namespace do GHCR}/distrischool-attendance-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8085:8085"
+    environment:
+      <<: *academic-env
+      SERVER_PORT: 8085
+
+  nota-service:
+    <<: *java
+    image: ghcr.io/${GITHUB_OWNER:?Informe o namespace do GHCR}/distrischool-nota-service:${IMAGE_TAG:-homolog}
+    ports:
+      - "8086:8086"
+    environment:
+      <<: *academic-env
+      SERVER_PORT: 8086
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?Informe o dominio publico}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api-gateway
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    restart: unless-stopped
+    pid: host
+    ports:
+      - "9100:9100"
+    command: ["--path.rootfs=/host"]
+    volumes:
+      - /:/host:ro,rslave
+
+volumes:
+  caddy_data:
+  caddy_config:

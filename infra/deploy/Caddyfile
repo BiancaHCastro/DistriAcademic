@@ -1,0 +1,14 @@
+{$PUBLIC_DOMAIN} {
+	@actuator path /actuator /actuator/*
+	handle @actuator {
+		respond 403
+	}
+
+	handle /api/* {
+		reverse_proxy api-gateway:8080
+	}
+
+	handle {
+		respond 404
+	}
+}

@@ -2,3 +2,4 @@
 * text=auto
 
 backend/*/gradlew text eol=lf
+infra/deploy/postgres-init/*.sh text eol=lf

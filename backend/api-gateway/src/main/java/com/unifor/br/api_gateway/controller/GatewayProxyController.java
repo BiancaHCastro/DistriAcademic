@@ -8,12 +8,12 @@ import com.unifor.br.api_gateway.security.ResilientHttp;
 public class GatewayProxyController {
  private final ResilientHttp http;private final String auth,students,teachers,turmas,notes,attendance;
  public GatewayProxyController(ResilientHttp http,
- @Value("${AUTH_SERVICE_URL:http://auth-service:8081}") String auth,
- @Value("${ALUNO_SERVICE_URL:http://aluno-service:8082}") String students,
- @Value("${PROFESSOR_SERVICE_URL:http://professor-service:8083}") String teachers,
- @Value("${TURMA_SERVICE_URL:http://turma-service:8085}") String turmas,
- @Value("${NOTA_SERVICE_URL:http://nota-service:8086}") String notes,
- @Value("${ATTENDANCE_SERVICE_URL:http://attendance-service:8084}") String attendance){this.http=http;this.auth=auth;this.students=students;this.teachers=teachers;this.turmas=turmas;this.notes=notes;this.attendance=attendance;}
+ @Value("${app.services.auth}") String auth,
+ @Value("${app.services.aluno}") String students,
+ @Value("${app.services.professor}") String teachers,
+ @Value("${app.services.turma}") String turmas,
+ @Value("${app.services.nota}") String notes,
+ @Value("${app.services.attendance}") String attendance){this.http=http;this.auth=auth;this.students=students;this.teachers=teachers;this.turmas=turmas;this.notes=notes;this.attendance=attendance;}
  @RequestMapping({"/api/students","/api/students/**","/api/teachers","/api/teachers/**","/api/turmas","/api/turmas/**","/api/disciplinas","/api/disciplinas/**","/api/matriculas","/api/matriculas/**","/api/notas","/api/notas/**","/api/avaliacoes","/api/avaliacoes/**","/api/academic/**","/api/attendance/**","/api/users","/api/users/**","/api/auth/**"})
  public ResponseEntity<?> proxy(HttpServletRequest request,@RequestBody(required=false) String body){
   String uri=request.getRequestURI(),target,service;
