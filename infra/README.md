@@ -53,7 +53,9 @@ docker compose --env-file infra/deploy/.env.app -f infra/deploy/docker-compose.a
 docker compose --env-file infra/deploy/.env.app -f infra/deploy/docker-compose.app.yml up -d
 ```
 
-Para usar as imagens privadas, autentique o Docker da Aplicação no GHCR com acesso de leitura. O workflow publica `dev` e `homolog`. Em `main`, o deploy atualiza Dados primeiro e depois Aplicação por `EC2_DATA_HOST` e `EC2_APP_HOST`. Na topologia de duas EC2s, mantenha `EC2_DEV_HOST` vazio. Para testar `dev` nas mesmas máquinas, use um único conjunto de serviços por vez e configure `IMAGE_TAG=dev`, `DB_NAME=distrischool_dev` e `AUTH_DB_NAME=auth_dev` na Aplicação.
+Para usar as imagens privadas, autentique o Docker da Aplicação no GHCR com acesso de leitura. Para o deploy do GitHub Actions, use `infra/deploy/.env.app.example` como base para `infra/deploy/.env.dev` e `infra/deploy/.env.homolog` na EC2 de Aplicação. Em dev, configure `DB_NAME=distrischool_dev` e `AUTH_DB_NAME=auth_dev`. Em homolog, use `DB_NAME=distrischool_db` e `AUTH_DB_NAME=auth_db`. Use o mesmo projeto Compose nos dois arquivos, pois os ambientes compartilham a EC2 e as portas.
+
+O workflow publica a tag `dev` na branch `dev` e `homolog` na branch `main`. Ambos usam o secret `EC2_APP_HOST` e o checkout em `~/distrischool`. O deploy de homologação usa também `EC2_DATA_HOST` e aguarda a pilha de Dados, configurada por `infra/deploy/.env.data`, antes de atualizar a Aplicação.
 
 Os fallbacks de host nos arquivos Spring usam os nomes DNS do Compose. Para rodar o Java diretamente fora do Docker com as dependências locais, informe `DB_HOST=localhost`, `AUTH_DB_HOST=localhost` e `RABBITMQ_HOST=localhost` e ajuste as portas publicadas. Os nomes legados `POSTGRES_DB` e `AUTH_POSTGRES_DB` continuam aceitos como fallback.
 

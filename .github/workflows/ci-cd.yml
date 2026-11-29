@@ -82,11 +82,12 @@ jobs:
         env:
           SERVICE: ${{ matrix.service }}
         run: |
+          OWNER_LC="${REPOSITORY_OWNER,,}"
           tag=homolog
           if [[ "$GITHUB_REF_NAME" == dev ]]; then
             tag=dev
           fi
-          printf 'ref=ghcr.io/%s/distrischool-%s:%s\n' "${REPOSITORY_OWNER,,}" "$SERVICE" "$tag" >> "$GITHUB_OUTPUT"
+          printf 'ref=ghcr.io/%s/distrischool-%s:%s\n' "$OWNER_LC" "$SERVICE" "$tag" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -112,16 +113,19 @@ jobs:
     if: github.ref == 'refs/heads/dev' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: dev
+    concurrency:
+      group: distrischool-deploy-app
+      cancel-in-progress: false
     steps:
-      - name: Implantar na EC2 dev
+      - name: Implantar dev na EC2 de Aplicação
         shell: bash
         env:
-          EC2_DEV_HOST: ${{ secrets.EC2_DEV_HOST }}
+          EC2_APP_HOST: ${{ secrets.EC2_APP_HOST }}
           EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
         run: |
-          if [[ -z "$EC2_DEV_HOST" ]]; then
-            echo "EC2_DEV_HOST nao configurado; pulando deploy"
+          if [[ -z "$EC2_APP_HOST" ]]; then
+            echo "EC2_APP_HOST nao configurado; pulando deploy"
             exit 0
           fi
           : "${EC2_SSH_KEY:?EC2_SSH_KEY nao configurada}"
@@ -138,13 +142,12 @@ jobs:
 
           ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
             -o "StrictHostKeyChecking=$host_check" -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
-            -i "$ssh_dir/key" "ubuntu@$EC2_DEV_HOST" bash -se -- "${REPOSITORY_OWNER,,}" <<'REMOTE'
-          export GITHUB_OWNER="$1"
+            -i "$ssh_dir/key" "ubuntu@$EC2_APP_HOST" bash -se -- "${REPOSITORY_OWNER,,}" <<'REMOTE'
+          export GITHUB_OWNER="$1" IMAGE_TAG=dev
           cd "$HOME/distrischool"
-          git switch dev
-          git pull --ff-only origin dev
-          IMAGE_TAG=dev docker compose --env-file .env pull &&
-            IMAGE_TAG=dev docker compose --env-file .env up -d
+          git fetch && git checkout dev && git pull origin dev &&
+            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.dev pull &&
+            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.dev up -d --remove-orphans
           REMOTE
 
   deploy-homolog:
@@ -152,11 +155,14 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: homolog
+    concurrency:
+      group: distrischool-deploy-app
+      cancel-in-progress: false
     steps:
       - name: Implantar em Dados e Aplicação
         shell: bash
         env:
-          EC2_APP_HOST: ${{ secrets.EC2_APP_HOST || secrets.EC2_GATEWAY_HOST }}
+          EC2_APP_HOST: ${{ secrets.EC2_APP_HOST }}
           EC2_DATA_HOST: ${{ secrets.EC2_DATA_HOST }}
           EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
@@ -178,22 +184,21 @@ jobs:
             host_check=yes
           fi
 
-          deploy() {
-            local host=$1 role=$2
-            echo "Implantando $role"
-            ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-              -o "StrictHostKeyChecking=$host_check" -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
-              -i "$ssh_dir/key" "ubuntu@$host" bash -se -- "${REPOSITORY_OWNER,,}" "$role" <<'REMOTE'
-          export GITHUB_OWNER="$1" IMAGE_TAG=homolog
-          compose_file="infra/deploy/docker-compose.$2.yml"
-          env_file="infra/deploy/.env.$2"
-          cd "$HOME/distrischool"
-          git switch main
-          git pull --ff-only origin main
-          docker compose -f "$compose_file" --env-file "$env_file" pull &&
-            docker compose -f "$compose_file" --env-file "$env_file" up -d --wait --wait-timeout 240
-          REMOTE
-          }
+          ssh_options=(-o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
+            -o "StrictHostKeyChecking=$host_check" -o "UserKnownHostsFile=$ssh_dir/known_hosts"
+            -i "$ssh_dir/key")
 
-          deploy "$EC2_DATA_HOST" data
-          deploy "$EC2_APP_HOST" app
+          ssh "${ssh_options[@]}" "ubuntu@$EC2_DATA_HOST" bash -se <<'DATA'
+          cd "$HOME/distrischool"
+          git fetch && git checkout main && git pull origin main &&
+            docker compose -f infra/deploy/docker-compose.data.yml --env-file infra/deploy/.env.data pull &&
+            docker compose -f infra/deploy/docker-compose.data.yml --env-file infra/deploy/.env.data up -d --wait --wait-timeout 240
+          DATA
+
+          ssh "${ssh_options[@]}" "ubuntu@$EC2_APP_HOST" bash -se -- "${REPOSITORY_OWNER,,}" <<'APP'
+          export GITHUB_OWNER="$1" IMAGE_TAG=homolog
+          cd "$HOME/distrischool"
+          git fetch && git checkout main && git pull origin main &&
+            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.homolog pull &&
+            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.homolog up -d --remove-orphans
+          APP
