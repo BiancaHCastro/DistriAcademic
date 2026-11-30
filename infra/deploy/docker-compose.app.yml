@@ -10,6 +10,7 @@ x-java-env: &java-env
 
 x-data-env: &data-env
   <<: *java-env
+  JAVA_TOOL_OPTIONS: "-Xms48m -Xmx128m -XX:+UseSerialGC -XX:MaxMetaspaceSize=192m"
   SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: 4
   SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: 1
   SPRING_JPA_SHOWSQL: "false"

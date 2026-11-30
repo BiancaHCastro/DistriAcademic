@@ -146,8 +146,7 @@ jobs:
           export GITHUB_OWNER="$1" IMAGE_TAG=dev
           cd "$HOME/distrischool"
           git fetch && git checkout dev && git pull origin dev &&
-            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.dev pull &&
-            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.dev up -d --remove-orphans
+            bash infra/deploy/deploy-app.sh dev
           REMOTE
 
   deploy-homolog:
@@ -199,6 +198,5 @@ jobs:
           export GITHUB_OWNER="$1" IMAGE_TAG=homolog
           cd "$HOME/distrischool"
           git fetch && git checkout main && git pull origin main &&
-            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.homolog pull &&
-            docker compose -f infra/deploy/docker-compose.app.yml --env-file infra/deploy/.env.homolog up -d --remove-orphans
+            bash infra/deploy/deploy-app.sh homolog
           APP
